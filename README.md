@@ -195,7 +195,7 @@ Loophole found 3 issue(s): 1 critical, 2 high, 0 medium
 | XXE001 | high | XML external entity — XML parsers without hardening |
 | REDIR001 | medium | Open redirect — target taken from user input |
 | ZIP001 | high | Zip Slip — archive extraction without path validation |
-| CSRF001 | medium | State-changing routes, no CSRF protection (app-level heuristic) |
+| CSRF001 | medium | State-changing routes / PHP POST handling, no CSRF protection (app-level heuristic) |
 | UPL001 | high | File upload accepted without type validation |
 | REDOS001 | medium | ReDoS — regex with nested quantifiers |
 | JWT002 | high | JWT `none` algorithm / weak secret / verification disabled |

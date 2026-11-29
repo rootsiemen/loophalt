@@ -2,6 +2,17 @@
 
 All notable changes to Loophole are documented here.
 
+## Unreleased
+
+### Rule coverage
+
+- **CSRF001 ported to PHP (fixes #165)** — a `$_POST` handler (or a
+  `REQUEST_METHOD === "POST"` check) with no CSRF token check anywhere
+  in the file now fires CSRF001 (medium), mirroring the Flask branch.
+  Files guarded by `csrf_token`, `hash_equals` with a session token,
+  `VerifyCsrfToken` or Laravel `@csrf` stay silent. `scan --rules`
+  now lists CSRF001 with `php`.
+
 ## 1.1.0 — 2026-11-16
 
 ### New rules (50 → 61)

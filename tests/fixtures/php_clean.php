@@ -2,6 +2,13 @@
 // Fixture: clean PHP — the scanner must report ZERO findings here.
 $api_key = getenv('API_KEY');
 
+// CSRF guard (#165): POST handlers in this file validate the session token.
+if ($_SERVER['REQUEST_METHOD'] === 'POST'
+        && !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'] ?? '')) {
+    http_response_code(403);
+    exit;
+}
+
 $stmt = $conn->prepare("SELECT * FROM users WHERE id = ?");
 $stmt->bind_param("i", $_GET['id']);
 $stmt->execute();

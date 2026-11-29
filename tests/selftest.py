@@ -56,7 +56,8 @@ EXPECTED = {
     "php_vuln.php": {"SEC001", "SQLI004", "XSS004", "CMD004", "EVAL001",
                      "CRY001", "SSRF001", "TLS001", "PATH001",
                      "DESER001", "XXE001", "REDIR001", "ZIP001", "UPL001",
-                     "REDOS001", "TLS002", "CRY005", "LOG001", "LDAP001"},
+                     "REDOS001", "TLS002", "CRY005", "LOG001", "LDAP001",
+                     "CSRF001"},
     "mixed_vuln.py": {"SEC003", "SEC004", "SEC005", "PATH002", "CORS001",
                       "DBG001"},
     "v2_vuln.js": {"SSTI001", "COOKIE001", "TLS003", "CORS002", "CRLF001",
@@ -153,6 +154,59 @@ class TestFixtures(unittest.TestCase):
                 except Exception as exc:  # noqa: BLE001
                     bad.append((rule_id, lang, repr(exc)))
         self.assertFalse(bad, f"rules crashed: {bad}")
+
+    def test_csrf001_php(self):
+        """CSRF001 (issue #165): a PHP POST handler with no token check
+        fires once at the first $_POST line; the hash_equals
+        session-token control stays silent."""
+        sys.path.insert(0, ROOT)
+        import loophole
+        vuln = (
+            "<?php\n"
+            "session_start();\n"
+            "if ($_SERVER[\"REQUEST_METHOD\"] === \"POST\") {\n"
+            "    $email = $_POST[\"email\"];\n"
+            "    update_profile($email);\n"
+            "    echo \"saved\";\n"
+            "}\n"
+        )
+        safe = (
+            "<?php\n"
+            "session_start();\n"
+            "if ($_SERVER[\"REQUEST_METHOD\"] === \"POST\") {\n"
+            "    if (!hash_equals($_SESSION[\"csrf_token\"], "
+            "$_POST[\"csrf_token\"])) {\n"
+            "        http_response_code(403);\n"
+            "        exit;\n"
+            "    }\n"
+            "    $email = $_POST[\"email\"];\n"
+            "    update_profile($email);\n"
+            "    echo \"saved\";\n"
+            "}\n"
+        )
+        for src, should_fire in ((vuln, True), (safe, False)):
+            with tempfile.NamedTemporaryFile(
+                    suffix=".php", mode="w", delete=False) as tmp:
+                tmp.write(src)
+                path = tmp.name
+            try:
+                findings = loophole.scan_file(path)
+                fired = {f.rule_id for f in findings}
+                if should_fire:
+                    self.assertEqual(fired, {"CSRF001"},
+                                     "PHP POST handler without a token "
+                                     "check should fire only CSRF001")
+                    lines = [f.line for f in findings
+                             if f.rule_id == "CSRF001"]
+                    self.assertEqual(lines, [4],
+                                     "CSRF001 should fire once at the "
+                                     "first $_POST line")
+                else:
+                    self.assertEqual(fired, set(),
+                                     "hash_equals session-token control "
+                                     "should stay silent")
+            finally:
+                os.unlink(path)
 
     def test_inline_suppression(self):
         sys.path.insert(0, ROOT)

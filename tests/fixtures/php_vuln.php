@@ -57,3 +57,11 @@ include($up); // PATH001 ($_FILES taint)
 
 $raw = file_get_contents('php://input'); // tainted (php://input)
 eval($raw); // EVAL001 (php://input taint)
+
+// --- Issue #165: POST handler with no token check ---
+session_start();
+if ($_SERVER["REQUEST_METHOD"] === "POST") {
+    $email = $_POST["email"];
+    update_profile($email);
+    echo "saved";
+}
