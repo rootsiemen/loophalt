@@ -2,6 +2,16 @@
 
 All notable changes to Loophole are documented here.
 
+## Unreleased
+
+### New features
+
+- **SEC001–SEC005 scan `.env` files** — hardcoded secrets in `.env`
+  and `.env.*` files (AWS keys, DB passwords, API keys, private-key
+  blocks, high-entropy values) are now flagged via a pseudo-language
+  `env`; only the SEC family runs on config files, and placeholder /
+  example values (`.env.example`) stay clean.
+
 ## 1.1.0 — 2026-11-16
 
 ### New rules (50 → 61)

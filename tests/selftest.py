@@ -66,11 +66,12 @@ EXPECTED = {
     "v2_vuln.php": {"SSTI001", "COOKIE001", "TLS003", "CORS002", "CRLF001",
                     "CMP001", "RAND004"},
     "v2_vuln.go": {"SSTI001", "CORS002", "CMP001"},
+    "env_vuln.env": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005"},
 }
 
 CLEAN = ["js_clean.js", "ts_clean.ts", "py_clean.py", "go_clean.go",
          "php_clean.php", "all_clean.js", "v2_clean.js", "v2_clean.py",
-         "v2_clean.php", "v2_clean.go"]
+         "v2_clean.php", "v2_clean.go", "env_clean.env"]
 
 
 class TestFixtures(unittest.TestCase):
@@ -97,6 +98,40 @@ class TestFixtures(unittest.TestCase):
                     f"{name}: clean fixture produced findings: "
                     f"{[(f['rule_id'], f['line']) for f in findings]}")
                 self.assertEqual(code, 0, f"{name}: exit code should be 0")
+
+    def test_env_files(self):
+        """SEC001–SEC005 run on .env files and nothing else does; a
+        .env.example with placeholder values stays clean."""
+        code, findings = scan(os.path.join(FIX, "env_vuln.env"))
+        got = rule_ids(findings)
+        self.assertEqual(code, 1, "env fixture should exit 1")
+        self.assertTrue({"SEC001", "SEC002", "SEC003", "SEC004",
+                         "SEC005"} <= got,
+                        f"env fixture missing SEC rules (got {sorted(got)})")
+        self.assertTrue(got <= {"SEC001", "SEC002", "SEC003", "SEC004",
+                                "SEC005"},
+                        f"non-SEC rule fired on .env: {sorted(got)}")
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, ".env.example"), "w") as fh:
+                fh.write("AWS_ACCESS_KEY_ID=your_aws_access_key_id\n"
+                         "AWS_SECRET_ACCESS_KEY=your_aws_secret_access_key\n"
+                         "DATABASE_PASSWORD=changeme\n"
+                         "API_KEY=your_api_key_here\n")
+            code, findings = scan(os.path.join(d, ".env.example"))
+            self.assertEqual(findings, [],
+                             ".env.example with placeholders must stay clean: "
+                             f"{[(f['rule_id'], f['line']) for f in findings]}")
+            self.assertEqual(code, 0)
+            # directory scans pick up .env files too
+            with open(os.path.join(d, ".env"), "w") as fh:
+                fh.write("AWS_ACCESS_KEY_ID=" + "AKIA" + "JX7Q4K9M2P5R8T3Y\n")
+            with open(os.path.join(d, "app.py"), "w") as fh:
+                fh.write("x = 1\n")
+            code, findings = scan(d)
+            self.assertTrue(
+                any(f["path"].endswith(".env") and
+                    f["rule_id"] == "SEC004" for f in findings),
+                "directory scan did not flag the .env file")
 
     def test_sarif_output(self):
         with tempfile.NamedTemporaryFile(suffix=".sarif",

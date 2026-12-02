@@ -6,7 +6,9 @@ Scans JavaScript/TypeScript, Python, Go and PHP for common security flaws:
 hardcoded secrets, SQL injection, XSS, command injection, path traversal,
 insecure randomness, weak crypto, eval(), SSRF, missing auth, CORS/JWT/TLS
 misconfigurations and debug leaks — with lightweight taint tracking from
-user-controlled input to dangerous sinks.
+user-controlled input to dangerous sinks. The SEC001–SEC005 secret rules
+also scan `.env` / `.env.*` files (pseudo-language `env`); no other rule
+fires on config files.
 
 Usage:
     python3 loophole.py scan <path> [--json out.json] [--sarif out.sarif]
@@ -165,7 +167,15 @@ DEFAULT_EXCLUDES = {
 
 
 def detect_lang(path):
+    base = os.path.basename(path)
+    if base == ".env" or base.startswith(".env."):
+        # .env, .env.production, .env.example, ... — pseudo-language
+        # "env": only the SEC family runs on config files.
+        return "env"
     _, ext = os.path.splitext(path)
+    if ext.lower() == ".env":
+        # app.env, config.env, ...
+        return "env"
     return LANG_BY_EXT.get(ext.lower())
 
 
@@ -209,6 +219,9 @@ TAINT_SOURCES = {
         r"\$_FILES\b",
         r"php://input\b",
     ],
+    # "env" (.env files): config files have no taint sources; the SEC
+    # family runs on them, nothing taint-based does.
+    "env": [],
 }
 
 # (variable-name pattern, assignment regex) per language. Group 1 = var name.
@@ -230,6 +243,8 @@ ASSIGN_PATTERNS = {
     "php": [
         r"(\$[A-Za-z_]\w*)\s*=\s*(.+)",
     ],
+    # "env": no assignments to track — keys are plain KEY=value pairs.
+    "env": [],
 }
 
 
@@ -448,13 +463,24 @@ def rule_SEC001(ctx):
         "php": [r"(?i)(?<![A-Za-z0-9])(api[_-]?key|apikey|api[_-]?secret|auth[_-]?token|"  # loophole: skip=SEC005
                 r"access[_-]?token|secret[_-]?key|client[_-]?secret)\s*=>?\s*"
                 r"['\"]([^'\"\s]{12,})['\"]"],
+        # .env: values are usually unquoted (KEY=value); also recognise
+        # AWS_SECRET_ACCESS_KEY, the canonical .env secret name.
+        "env": [r"(?i)(?<![A-Za-z0-9])(api[_-]?key|apikey|api[_-]?secret|auth[_-]?token|"  # loophole: skip=SEC005
+                r"access[_-]?token|secret[_-]?key|secret[_-]?access[_-]?key|client[_-]?secret)"
+                r"\s*=\s*['\"]?([^'\"\s]{12,})['\"]?"],
     }
 
     def exclude(line):
         if re.search(r"(?i)(process\.env|os\.environ|getenv|getenv\s*\()", line):
             return True
         m = re.search(r"['\"]([^'\"]+)['\"]\s*$", line)
-        return m is not None and not _secret_value_ok(m.group(1))
+        if m:
+            return not _secret_value_ok(m.group(1))
+        if ctx.lang == "env":
+            # unquoted dotenv value: KEY=value (no quotes to anchor on)
+            m = re.search(r"=\s*['\"]?([^'\"\s]+)", line)
+            return m is not None and not _secret_value_ok(m.group(1))
+        return False
 
     return regex_rule(
         ctx, "SEC001", "high", "Hardcoded API key / token / secret", pats,
@@ -473,13 +499,21 @@ def rule_SEC002(ctx):
         "py": [r"(?i)(?<![A-Za-z0-9])(passw(or)?d|passwd|pwd)(?![A-Za-z])\s*=\s*['\"]([^'\"\s]{4,})['\"]"],
         "go": [r"(?i)(?<![A-Za-z0-9])(passw(or)?d|passwd|pwd)(?![A-Za-z])\s*[:=]\s*\"([^\"]{4,})\""],
         "php": [r"(?i)(?<![A-Za-z0-9])(passw(or)?d|passwd|pwd)(?![A-Za-z])\s*=>?\s*['\"]([^'\"\s]{4,})['\"]"],
+        # .env: values are usually unquoted (DB_PASSWORD=hunter2hunter2)
+        "env": [r"(?i)(?<![A-Za-z0-9])(passw(or)?d|passwd|pwd)(?![A-Za-z])\s*=\s*['\"]?([^'\"\s]{4,})['\"]?"],
     }
 
     def exclude(line):
         if re.search(r"(?i)(process\.env|os\.environ|getenv|getpass|prompt\s*\()", line):
             return True
         m = re.search(r"['\"]([^'\"]+)['\"]", line)
-        return m is not None and not _secret_value_ok(m.group(1))
+        if m:
+            return not _secret_value_ok(m.group(1))
+        if ctx.lang == "env":
+            # unquoted dotenv value: KEY=value (no quotes to anchor on)
+            m = re.search(r"=\s*['\"]?([^'\"\s]+)", line)
+            return m is not None and not _secret_value_ok(m.group(1))
+        return False
 
     return regex_rule(
         ctx, "SEC002", "high", "Hardcoded password", pats,
@@ -493,7 +527,7 @@ def rule_SEC002(ctx):
 def rule_SEC003(ctx):
     """Private key material committed to source."""
     pats = {lang: [r"-----BEGIN (?:RSA )?PRIVATE KEY-----"]
-            for lang in ("js", "py", "go", "php")}
+            for lang in ("js", "py", "go", "php", "env")}
     return regex_rule(
         ctx, "SEC003", "critical", "Private key in source code", pats,
         "A committed private key is a fully compromised identity. Cloning "
@@ -506,7 +540,7 @@ def rule_SEC003(ctx):
 def rule_SEC004(ctx):
     """AWS access key ID."""
     pats = {lang: [r"\bAKIA[0-9A-Z]{16}\b"]
-            for lang in ("js", "py", "go", "php")}
+            for lang in ("js", "py", "go", "php", "env")}
     return regex_rule(
         ctx, "SEC004", "high", "Hardcoded AWS access key ID", pats,
         "AWS keys in code get harvested by scanners within minutes of a "
@@ -524,6 +558,8 @@ def rule_SEC005(ctx):
         "py": re.compile(r"['\"]([^'\"\s]{20,})['\"]"),
         "go": re.compile(r"\"([^\"]{20,})\""),
         "php": re.compile(r"['\"]([^'\"\s]{20,})['\"]"),
+        # .env: values are usually unquoted (SECRET=longrandomvalue)
+        "env": re.compile(r"=\s*['\"]?([^'\"\s]{20,})"),
     }
     # don't double-report lines already caught by SEC001/SEC002
     findings = []
@@ -2647,11 +2683,11 @@ def rule_DESER002(ctx):
 
 RULES = [
     # id,       languages,        check function
-    ("SEC001", ("js", "py", "go", "php"), rule_SEC001),
-    ("SEC002", ("js", "py", "go", "php"), rule_SEC002),
-    ("SEC003", ("js", "py", "go", "php"), rule_SEC003),
-    ("SEC004", ("js", "py", "go", "php"), rule_SEC004),
-    ("SEC005", ("js", "py", "go", "php"), rule_SEC005),
+    ("SEC001", ("js", "py", "go", "php", "env"), rule_SEC001),
+    ("SEC002", ("js", "py", "go", "php", "env"), rule_SEC002),
+    ("SEC003", ("js", "py", "go", "php", "env"), rule_SEC003),
+    ("SEC004", ("js", "py", "go", "php", "env"), rule_SEC004),
+    ("SEC005", ("js", "py", "go", "php", "env"), rule_SEC005),
     ("SQLI001", ("js",), _sqli_js),
     ("SQLI002", ("py",), _sqli_py),
     ("SQLI003", ("go",), _sqli_go),

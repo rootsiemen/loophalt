@@ -152,6 +152,10 @@ Loophole found 3 issue(s): 1 critical, 2 high, 0 medium
 
 ## Rules (61)
 
+The SEC001–SEC005 secret rules also scan `.env` and `.env.*` files
+(pseudo-language `env` in `scan --rules`); only the SEC family runs on
+config files, so no other rule fires on `.env` content.
+
 | ID | Severity | What it catches |
 |----|----------|-----------------|
 | SEC001 | high | Hardcoded API key / token / secret (pattern + length) |
