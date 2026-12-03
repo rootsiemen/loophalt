@@ -2,6 +2,18 @@
 
 All notable changes to Loophole are documented here.
 
+## Unreleased
+
+### Added
+
+- **TIMEOUT001 (fixes #303)** — HTTP client calls with no timeout: Python
+  `requests.(get|post|...)` with no `timeout=` (Bandit's B113), and Go
+  `http.Get` / `http.Post` / `http.NewRequest` / `client.Do` when the file
+  has no `http.Client{Timeout: ...}` and no `context.WithTimeout`, plus a
+  bare `&http.Client{}` literal with no `Timeout` field. A client built
+  with an explicit `Timeout` (or a `context.WithTimeout`) stays silent.
+  Go and Python fixtures extended and covered by selftest; 63 rules total.
+
 ## 1.1.0 — 2026-11-16
 
 ### New rules (50 → 61)
