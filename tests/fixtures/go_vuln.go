@@ -64,3 +64,13 @@ var emailRe = regexp.MustCompile(`^(a+)+$`) // REDOS001
 func logToken(token string) {
 	log.Printf("user token: %s", token) // LOG001
 }
+
+// --- TIMEOUT001: Go HTTP client calls with no timeout (fixes #303) ---
+func fetchWithoutTimeout() {
+	resp, _ := http.Get("https://api.example.com/data") // TIMEOUT001 (default client)
+	_ = resp
+	_, _ = http.Post("https://api.example.com/submit", "application/json", nil) // TIMEOUT001
+	req, _ := http.NewRequest("GET", "https://api.example.com/data", nil) // TIMEOUT001
+	client := &http.Client{} // TIMEOUT001 (no Timeout field)
+	_, _ = client.Do(req) // TIMEOUT001
+}
