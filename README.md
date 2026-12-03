@@ -150,7 +150,7 @@ Loophole found 3 issue(s): 1 critical, 2 high, 0 medium
   (no shell). Never concatenate input into a command string.
 ```
 
-## Rules (61)
+## Rules (63)
 
 | ID | Severity | What it catches |
 |----|----------|-----------------|
@@ -216,6 +216,7 @@ Loophole found 3 issue(s): 1 critical, 2 high, 0 medium
 | XXE002 | high | XXE — libxmljs entity expansion enabled (`noent`/`dtdload`) |
 | XSS005 | high | `insertAdjacentHTML`, Vue `v-html`, Angular `bypassSecurityTrust*` |
 | DESER002 | high | `jsonpickle.decode` (Python) / `v8.deserialize` (JS) on dynamic data |
+| TIMEOUT001 | medium | HTTP client call with no timeout — Python `requests` without `timeout=`, Go `http.Get`/`http.Post`/`http.NewRequest`/`client.Do` with no `http.Client{Timeout}` or `context.WithTimeout` |
 
 Each finding carries: rule id, severity, `file:line`, code snippet, taint
 path (when tracked), *why it matters*, and a *fix suggestion*.
