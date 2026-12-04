@@ -329,7 +329,7 @@ EXPECTED = {
     "v2_vuln.go": {"SSTI001", "CORS002", "CMP001", "XSS005"},
     "ruby_vuln.rb": {"CMD005", "EVAL004", "SQLI005", "DESER003", "RAND005", "CRY001", "CRY002", "MASS001",
                      "DISP001", "REDIR001", "CLEAR001", "TLS001", "JWT002", "PATH001", "ERR001", "LDAP001", "TLS002", "TLS003", "CRLF001",
-                     "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY006", "REDOS001", "ZIP001", "LOG001", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001"},
+                     "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY004", "CRY006", "REDOS001", "ZIP001", "LOG001", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007"},
     "cs_vuln.cs": {"CMD006", "SQLI006", "XSS008", "DESER004", "TLS005",
                    "SEC001", "SEC002", "CRY001", "CRY002", "CRY003", "CRY006",
@@ -355,7 +355,7 @@ CLEAN = ["js_clean.js", "ts_clean.ts", "ts_clean.mts", "php_clean.phtml", "py_cl
 # are subset assertions: they cannot notice when a rule stops firing for
 # one language. PINNED_MATRIX is the full set of (rule_id, language)
 # pairs that fire on at least one vulnerable fixture, measured
-# 2026-12-04 against current main (278 of 303 supported pairs).
+# 2026-12-04 against current main (282 of 307 supported pairs).
 # EXEMPT_MATRIX lists the 25 supported pairs that never fire on any
 # vulnerable fixture — no fixture exercises them yet. When a contributor
 # adds coverage for an exempt pair, they move it to PINNED_MATRIX in the
@@ -376,7 +376,7 @@ PINNED_MATRIX = {
     ("CRY002", "go"), ("CRY002", "js"), ("CRY002", "php"), ("CRY002", "py"),
     ("CRY002", "rb"), ("CRY002", "rs"), ("CRY003", "cs"), ("CRY003", "go"),
     ("CRY003", "js"), ("CRY003", "php"), ("CRY003", "py"), ("CRY004", "go"),
-    ("CRY004", "js"), ("CRY004", "php"), ("CRY004", "py"), ("CRY005", "go"),
+    ("CRY004", "js"), ("CRY004", "php"), ("CRY004", "py"), ("CRY004", "rb"), ("CRY005", "go"),
     ("CRY005", "js"), ("CRY005", "php"), ("CRY005", "py"), ("CRY006", "cs"),
     ("CRY006", "go"), ("CRY006", "js"), ("CRY006", "php"), ("CRY006", "py"),
     ("CRY006", "rb"), ("CRY006", "rs"), ("CSRF001", "go"), ("CSRF001", "js"),
@@ -8245,12 +8245,13 @@ class TestCache(unittest.TestCase):
         coverage (issue #216), and to 21 for comma-separated Python
         imports in PATH003/SQLI002 (issue #524), and to 22 when
         REDOS002 was ported to Ruby (issue #294), and to 23 when
-        AUTH001 was ported to PHP (issue #164); the version-3
+        AUTH001 was ported to PHP (issue #164), and to 24 when
+        CRY004 was ported to Ruby (issue #289); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 23,
-                         "CACHE_VERSION must be 23 after the AUTH001 PHP port (issue #164)")
+        self.assertEqual(loophalt.CACHE_VERSION, 24,
+                         "CACHE_VERSION must be 24 after the CRY004 Ruby port (issue #289)")
         # The original guard pinned VERSION to the release current when
         # PR #112 landed; releases since then (1.3.0) legitimately move
         # VERSION, so assert its shape instead of a frozen value.
@@ -9673,6 +9674,65 @@ class TestCry004JsIvPosition(unittest.TestCase):
             _, findings = scan(path)
         lines = [f["line"] for f in findings if f["rule_id"] == "CRY004"]
         self.assertEqual(lines, [1])
+
+
+class TestCry004Ruby(unittest.TestCase):
+    """Issue #289: CRY004 ported to Ruby — a fixed string assigned
+    to OpenSSL::Cipher#iv= reuses one IV for every message."""
+
+    def _cry004_lines(self, src):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "cipher.rb")
+            with open(path, "w") as fh:
+                fh.write(src)
+            _, findings = scan(path)
+        return sorted(f["line"] for f in findings
+                      if f["rule_id"] == "CRY004"), findings
+
+    def test_fixed_iv_strings_flagged(self):
+        q = chr(39)  # keep the Python CRY004 pattern off this file
+        src = (
+            "cipher = OpenSSL::Cipher.new('aes-256-cbc')\n"
+            "cipher.iv = \"0123456789abcdef\"\n"
+            "cipher.iv = " + q + "0123456789abcdef" + q + "\n"
+            "cipher.iv = %q{0123456789abcdef}\n"
+            "cipher.iv=\"0123456789abcdef\"\n"
+        )
+        lines, _ = self._cry004_lines(src)
+        self.assertEqual(lines, [2, 3, 4, 5])
+
+    def test_random_and_dynamic_ivs_stay_clean(self):
+        src = (
+            "cipher = OpenSSL::Cipher.new('aes-256-cbc')\n"
+            "cipher.iv = SecureRandom.random_bytes(16)\n"
+            "cipher.iv = OpenSSL::Random.random_bytes(16)\n"
+            "cipher.iv = derived_iv\n"
+            "cipher.iv = \"#{iv_prefix}0123456789\"\n"
+            "cipher.iv = \"short\"\n"
+            "iv = \"0123456789abcdef\"\n"
+            "cipher.iv = iv\n"
+        )
+        lines, _ = self._cry004_lines(src)
+        self.assertEqual(lines, [])
+
+    def test_comparison_and_lookalike_setters_stay_clean(self):
+        src = (
+            "raise 'bad iv' if cipher.iv == \"0123456789abcdef\"\n"
+            "obj.div = \"0123456789abcdef\"\n"
+            "obj.ivx = \"0123456789abcdef\"\n"
+        )
+        lines, _ = self._cry004_lines(src)
+        self.assertEqual(lines, [])
+
+    def test_gcm_iv_reports_nonce_cwe(self):
+        src = (
+            "cipher = OpenSSL::Cipher.new('aes-256-gcm')\n"
+            "cipher.iv = \"0123456789abcdef\"\n"
+        )
+        _, findings = self._cry004_lines(src)
+        cry = [f for f in findings if f["rule_id"] == "CRY004"]
+        self.assertEqual(len(cry), 1)
+        self.assertEqual(cry[0]["cwe"], "CWE-323")
 
 
 class TestCWE(unittest.TestCase):

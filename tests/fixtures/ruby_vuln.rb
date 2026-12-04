@@ -305,3 +305,12 @@ bio.html_safe # XSS007 (tainted var)
 # Rails output escaping bypassed (XSS007).
 render html: user.bio.html_safe # XSS007
 raw_bio = raw(user.bio) # XSS007
+
+# Hardcoded cipher IVs (CRY004): a fixed string assigned to .iv is
+# reused for every message.
+cipher = OpenSSL::Cipher.new('aes-256-cbc')
+cipher.iv = "0123456789abcdef" # CRY004
+cipher.iv = '0123456789abcdef' # CRY004
+cipher.iv = %q{0123456789abcdef} # CRY004
+gcm_cipher = OpenSSL::Cipher.new('aes-256-gcm')
+gcm_cipher.iv = "0123456789abcdef" # CRY004 (GCM nonce reuse)

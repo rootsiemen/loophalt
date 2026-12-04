@@ -91,7 +91,7 @@ VERSION = "1.4.0"
 # so caches written before these changes are rescanned.
 # v16: %Q interpolated strings count as formatted strings (issue #202).
 # v17: DISP001 now checks PHP files, so previous caches need rescanning.
-CACHE_VERSION = 23
+CACHE_VERSION = 24
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -5702,13 +5702,24 @@ def rule_CRY004(ctx):
         "py": [r"(?i)\biv\s*=\s*[b]?['\"][^'\"]{8,}['\"]"],
         "go": [r"(?i)\biv\s*:?=\s*\[\]byte\s*\(\s*\"[^\"]{8,}\""],
         "php": [r"(?i)\$iv\s*=\s*['\"][^'\"]{8,}['\"]"],
+        # Ruby: OpenSSL::Cipher#iv= with a fixed string. The setter
+        # form (`.iv =`) is required — a bare `iv =` local may never
+        # reach a cipher. Double-quoted strings containing `#{...}`
+        # interpolation are built at runtime, not hardcoded, so the
+        # lookahead excludes them; single-quoted strings never
+        # interpolate. `==` comparisons cannot match: after the
+        # first `=` the pattern needs a quote, not a second `=`.
+        "rb": [r"\.iv\s*=\s*'(?:[^'\\]|\\.){8,}'",
+               r'\.iv\s*=\s*"(?![^"]*#\{)(?:[^"\\]|\\.){8,}"',
+               r"\.iv\s*=\s*%[qQ]\{(?:[^}\\]|\\.){8,}\}"],
     }
     findings = regex_rule(
         ctx, "CRY004", "medium", "Hardcoded IV", pats,
         "Reusing a fixed IV with CBC/GCM leaks plaintext patterns and, for "
         "GCM, can destroy confidentiality entirely.",
         "Generate a fresh random IV per encryption (crypto.randomBytes / "
-        "os.urandom / crypto/rand) and store it with the ciphertext.",
+        "os.urandom / crypto/rand / SecureRandom.random_bytes) and store "
+        "it with the ciphertext.",
         cwe_cb=_cry004_cwe)
     if ctx.lang == "js":
         source = "\n".join(ctx.lines)
@@ -5717,7 +5728,7 @@ def rule_CRY004(ctx):
             findings.append(ctx.hit(
                 "CRY004", "medium", "Hardcoded IV", line,
                 "Reusing a fixed IV with CBC/GCM leaks plaintext patterns and, for GCM, can destroy confidentiality entirely.",
-                "Generate a fresh random IV per encryption (crypto.randomBytes / os.urandom / crypto/rand) and store it with the ciphertext.",
+                "Generate a fresh random IV per encryption (crypto.randomBytes / os.urandom / crypto/rand / SecureRandom.random_bytes) and store it with the ciphertext.",
                 cwe=_cry004_cwe(ctx, line, ctx.lines[line - 1],
                                 algorithm=algorithm)))
     return findings
@@ -12195,7 +12206,7 @@ RULES = [
     ("CRY002", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY002),
     ("CRY006", ("js", "py", "go", "php", "rb", "cs", "rs"), rule_CRY006),
     ("CRY003", ("js", "py", "go", "php", "cs"), rule_CRY003),
-    ("CRY004", ("js", "py", "go", "php"), rule_CRY004),
+    ("CRY004", ("js", "py", "go", "php", "rb"), rule_CRY004),
     ("EVAL001", ("js", "py", "go", "php"), rule_EVAL001),
     ("EVAL002", ("js",), rule_EVAL002),
     ("EVAL003", ("php",), rule_EVAL003),

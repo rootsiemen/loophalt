@@ -219,3 +219,11 @@ escape(params[:name]).html_safe
 raw(%q{<b>hi</b>})
 # raw(params[:x]) in a comment must stay silent
 xss_example = "raw(params[:x])"
+
+# A fresh random IV per encryption stays clean (CRY004).
+cipher = OpenSSL::Cipher.new('aes-256-cbc')
+cipher.iv = SecureRandom.random_bytes(16)
+cipher.iv = OpenSSL::Random.random_bytes(16)
+cipher.iv = iv_from_key_derivation
+cipher.iv = "#{iv_prefix}0123456789"
+cipher.iv = "short"
