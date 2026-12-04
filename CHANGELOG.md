@@ -2,6 +2,14 @@
 
 All notable changes to Loophole are documented here.
 
+## Unreleased
+
+- **DESER001** — Python: `torch.load()` and `joblib.load()` on a
+  non-constant path, and `numpy.load()` / `np.load()` with
+  `allow_pickle=True`, are now flagged (high). A literal path stays
+  silent, as does `numpy.load()` with `allow_pickle=False` (or unset)
+  and `torch.jit.load()` (TorchScript, not pickle).
+
 ## 1.1.0 — 2026-11-16
 
 ### New rules (50 → 61)

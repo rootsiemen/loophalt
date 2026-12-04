@@ -66,11 +66,12 @@ EXPECTED = {
     "v2_vuln.php": {"SSTI001", "COOKIE001", "TLS003", "CORS002", "CRLF001",
                     "CMP001", "RAND004"},
     "v2_vuln.go": {"SSTI001", "CORS002", "CMP001"},
+    "deser_torch.py": {"DESER001"},
 }
 
 CLEAN = ["js_clean.js", "ts_clean.ts", "py_clean.py", "go_clean.go",
          "php_clean.php", "all_clean.js", "v2_clean.js", "v2_clean.py",
-         "v2_clean.php", "v2_clean.go"]
+         "v2_clean.php", "v2_clean.go", "deser_torch_clean.py"]
 
 
 class TestFixtures(unittest.TestCase):
@@ -97,6 +98,29 @@ class TestFixtures(unittest.TestCase):
                     f"{name}: clean fixture produced findings: "
                     f"{[(f['rule_id'], f['line']) for f in findings]}")
                 self.assertEqual(code, 0, f"{name}: exit code should be 0")
+
+    def test_deser001_torch_joblib_numpy(self):
+        """DESER001: torch.load / joblib.load / numpy.load with
+        allow_pickle=True on dynamic data fire; literal paths,
+        allow_pickle=False (or unset) and torch.jit.load stay silent."""
+        code, findings = scan(os.path.join(FIX, "deser_torch.py"))
+        deser = sorted(f["line"] for f in findings
+                       if f["rule_id"] == "DESER001")
+        self.assertEqual(deser, [7, 8, 9, 10],
+                         f"deser_torch.py: DESER001 lines wrong: {deser}")
+        self.assertEqual(
+            rule_ids(findings), {"DESER001"},
+            f"deser_torch.py: unexpected rules fired: "
+            f"{sorted(rule_ids(findings))}")
+        self.assertEqual(code, 1,
+                         "deser_torch.py: exit code should be 1")
+        code, findings = scan(os.path.join(FIX, "deser_torch_clean.py"))
+        self.assertEqual(
+            findings, [],
+            f"deser_torch_clean.py produced findings: "
+            f"{[(f['rule_id'], f['line']) for f in findings]}")
+        self.assertEqual(code, 0,
+                         "deser_torch_clean.py: exit code should be 0")
 
     def test_sarif_output(self):
         with tempfile.NamedTemporaryFile(suffix=".sarif",

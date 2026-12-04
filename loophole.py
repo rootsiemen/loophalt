@@ -1430,6 +1430,50 @@ def rule_DESER001(ctx):
                     "Never let untrusted input choose the shelve path — "
                     "use a fixed path under your data directory, and "
                     "prefer JSON or SQLite for untrusted data."))
+            elif re.search(r"\btorch\.load\s*\(", line):
+                # torch.jit.load is TorchScript, not pickle — the regex
+                # above cannot match it ("torch.jit.load" has no
+                # "torch.load" substring).
+                args = call_args(line, r"\btorch\.load")
+                if args is None or not args.strip() \
+                        or is_string_literal(_first_arg(args)):
+                    continue
+                out.append(ctx.hit(
+                    "DESER001", "high",
+                    "torch.load() on dynamic data", i,
+                    "torch.load unpickles the checkpoint — a crafted file "
+                    "executes arbitrary code during load (weights_only "
+                    "defaults to False on older torch).",
+                    "Load only checkpoints you trust, pass "
+                    "weights_only=True, or use safetensors."))
+            elif re.search(r"\bjoblib\.load\s*\(", line):
+                args = call_args(line, r"\bjoblib\.load")
+                if args is None or not args.strip() \
+                        or is_string_literal(_first_arg(args)):
+                    continue
+                out.append(ctx.hit(
+                    "DESER001", "high",
+                    "joblib.load() on dynamic data", i,
+                    "joblib.load unpickles by design — loading a file "
+                    "chosen by user input is arbitrary code execution.",
+                    "Load only files you trust, or use a safe format "
+                    "such as JSON."))
+            elif re.search(r"\b(?:numpy|np)\.load\s*\(", line):
+                args = call_args(line, r"\b(?:numpy|np)\.load")
+                if args is None:
+                    continue
+                # Only the opt-in is dangerous: allow_pickle=False (the
+                # default) is safe, so a plain numpy.load stays silent.
+                if "allow_pickle=True" not in re.sub(r"\s+", "", args):
+                    continue
+                out.append(ctx.hit(
+                    "DESER001", "high",
+                    "numpy.load() with allow_pickle=True", i,
+                    "numpy.load with allow_pickle=True unpickles embedded "
+                    "objects — a crafted .npy file executes arbitrary "
+                    "code.",
+                    "Pass allow_pickle=False (the default) unless you "
+                    "fully trust the file."))
     elif ctx.lang == "php":
         for i, line in enumerate(ctx.lines, 1):
             args = call_args(line, r"\bunserialize")
