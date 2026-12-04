@@ -9587,7 +9587,9 @@ _COOKIE_FIX = ("Set HttpOnly, Secure and SameSite on session cookies: "
                "sameSite: 'lax' }) / set_cookie(..., httponly=True, "
                "secure=True, samesite='Lax') / setcookie(..., "
                "['httponly' => true, 'secure' => true, "
-               "'samesite' => 'Lax']).")
+               "'samesite' => 'Lax']) / Rails cookies[...] = "
+               "{ value:, httponly: true, secure: true, "
+               "same_site: :lax }.")
 
 
 def rule_COOKIE001(ctx):
@@ -9623,6 +9625,17 @@ def rule_COOKIE001(ctx):
             heuristic = bool(re.search(r"\.set_cookie\s*\(", line))
         elif ctx.lang == "php":
             heuristic = bool(re.search(r"\bset(raw)?cookie\s*\(", line))
+        elif ctx.lang == "rb":
+            # Rails: cookies[:name] = ..., cookies.signed[...] = ...,
+            # cookies.encrypted[...] = ..., cookies.permanent[...] = ...
+            # (jar chains may combine, e.g. cookies.permanent.signed[...]).
+            # Only an assignment is a write: plain reads such as
+            # `token = cookies[:session]`, `if cookies[:remember]` or
+            # `session_id = cookies.encrypted[:token]` must not flag.
+            # The `=` must be a plain assignment, not ==, => or =~.
+            heuristic = bool(re.search(
+                r"\bcookies(?:\.(?:permanent|signed|encrypted))*\s*"
+                r"\[[^\]]*\]\s*=(?![=>~])", line))
         if heuristic and re.search(
                 r"(?i)secure['\"]?\s*(?::|=>|=)\s*false", line):
             out.append(ctx.hit(
@@ -11690,7 +11703,7 @@ RULES = [
     ("LDAP001", ("js", "py", "php", "rb"), rule_LDAP001),
     ("HDR001", ("js", "py", "go", "php"), rule_HDR001),
     ("SSTI001", ("js", "py", "go", "php"), rule_SSTI001),
-    ("COOKIE001", ("js", "py", "php"), rule_COOKIE001),
+    ("COOKIE001", ("js", "py", "php", "rb"), rule_COOKIE001),
     ("RAND004", ("php",), rule_RAND004),
     ("RAND005", ("rb",), rule_RAND005),
     ("TLS003", ("js", "py", "php", "rb"), rule_TLS003),

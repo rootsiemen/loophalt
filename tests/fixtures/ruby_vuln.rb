@@ -296,3 +296,12 @@ bio.html_safe # XSS007 (tainted var)
 # Rails output escaping bypassed (XSS007).
 render html: user.bio.html_safe # XSS007
 raw_bio = raw(user.bio) # XSS007
+
+# Rails cookies set without HttpOnly / Secure (issue #209).
+cookies[:session] = { value: token, httponly: false, secure: false } # COOKIE001 (both flags off)
+cookies[:prefs] = params[:prefs] # COOKIE001 (no flags at all)
+cookies[:remember] = { value: user.id, httponly: false } # COOKIE001 (HttpOnly off)
+cookies.signed[:auth] = { value: token, secure: false } # COOKIE001 (Secure off)
+cookies.encrypted[:secret] = { value: token } # COOKIE001 (no flags, encrypted)
+cookies.permanent[:theme] = { value: theme } # COOKIE001 (no flags, permanent)
+
