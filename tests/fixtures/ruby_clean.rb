@@ -219,3 +219,15 @@ escape(params[:name]).html_safe
 raw(%q{<b>hi</b>})
 # raw(params[:x]) in a comment must stay silent
 xss_example = "raw(params[:x])"
+
+# Rails cookies with HttpOnly, Secure and SameSite all set stay silent.
+cookies[:session] = { value: token, httponly: true, secure: true, same_site: :lax }
+cookies.signed[:auth] = { value: token, httponly: true, secure: true }
+# Plain cookie reads are not writes and stay silent (issue #209).
+token = cookies[:session]
+if cookies[:remember]
+  puts 'remember me'
+end
+session_id = cookies.encrypted[:token]
+cookies.delete(:session)
+
