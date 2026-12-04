@@ -333,7 +333,7 @@ EXPECTED = {
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007"},
     "cs_vuln.cs": {"CMD006", "SQLI006", "XSS008", "DESER004", "TLS005",
                    "SEC001", "SEC002", "CRY001", "CRY002", "CRY003", "CRY006", "CRY007",
-                   "AUTH001", "NOSQL001"},
+                   "AUTH001", "NOSQL001", "JWT001"},
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001"},
@@ -391,7 +391,7 @@ PINNED_MATRIX = {
     ("EVAL002", "js"), ("EVAL003", "php"), ("EVAL004", "rb"), ("EVAL005", "js"),
     ("EVAL006", "py"), ("EVAL008", "js"), ("EVAL009", "php"), ("EXC001", "js"), ("EXTRACT001", "js"), ("EXTRACT001", "py"),
     ("HDR001", "go"), ("HDR001", "js"), ("HDR001", "php"), ("HDR001", "py"),
-    ("JWT001", "go"), ("JWT001", "js"), ("JWT001", "php"), ("JWT001", "py"),
+    ("JWT001", "cs"), ("JWT001", "go"), ("JWT001", "js"), ("JWT001", "php"), ("JWT001", "py"),
     ("JWT002", "go"), ("JWT002", "js"), ("JWT002", "php"), ("JWT002", "py"),
     ("JWT002", "rb"), ("KUB001", "yaml"), ("KUB002", "yaml"), ("KUB003", "yaml"),
     ("KUB004", "yaml"), ("LDAP001", "js"), ("LDAP001", "php"), ("LDAP001", "py"),
@@ -3742,6 +3742,104 @@ class TestFixtures(unittest.TestCase):
             "func f(t string) {\n"
             "\t_ = \"jwt.ParseUnverified(t, claims)\"\n"
             "\t_ = \"jwt.Parse(t, nil)\"\n"
+            "}\n")
+        self.assertEqual(string_only, [],
+                         "string-only JWT calls must stay silent")
+
+    def test_issue470_jwt001_cs(self):
+        """Issue #470: JWT001 ported to C# — new JwtSecurityToken and
+        JwtSecurityTokenHandler.ReadJwtToken / ReadToken parse without
+        verification and must flag, as must a TokenValidationParameters
+        with ValidateIssuerSigningKey = false, while a real
+        ValidateToken() call with verification enabled stays silent,
+        as do comment-only and string-only mentions."""
+        sys.path.insert(0, ROOT)
+        import loophalt
+
+        def jwt_findings(src):
+            with tempfile.NamedTemporaryFile(
+                    suffix=".cs", mode="w", delete=False) as tmp:
+                tmp.write(src)
+                path = tmp.name
+            try:
+                return [f for f in loophalt.scan_file(path)
+                        if f.rule_id == "JWT001"]
+            finally:
+                os.unlink(path)
+
+        header = ("using System.IdentityModel.Tokens.Jwt;\n"
+                  "using Microsoft.IdentityModel.Tokens;\n"
+                  "\n"
+                  "public class Auth\n"
+                  "{\n"
+                  "    public void Run(string token)\n"
+                  "    {\n")
+
+        parse_only = jwt_findings(
+            header +
+            "        var jwt = new JwtSecurityToken(token);\n"
+            "        var userId = jwt.Subject;\n"
+            "    }\n"
+            "}\n")
+        self.assertEqual(len(parse_only), 1,
+                         "new JwtSecurityToken must fire exactly once")
+        self.assertEqual(parse_only[0].line, 8)
+        self.assertEqual(parse_only[0].severity, "high",
+                         "JWT001 must be high")
+
+        read_token = jwt_findings(
+            header +
+            "        var handler = new JwtSecurityTokenHandler();\n"
+            "        var parsed = handler.ReadJwtToken(token);\n"
+            "        var parsed2 = handler.ReadToken(token);\n"
+            "    }\n"
+            "}\n")
+        self.assertEqual(len(read_token), 2,
+                         "ReadJwtToken / ReadToken must fire once each")
+        self.assertEqual([f.line for f in read_token], [9, 10])
+
+        no_verify = jwt_findings(
+            header +
+            "        var weak = new TokenValidationParameters\n"
+            "        {\n"
+            "            ValidateIssuerSigningKey = false\n"
+            "        };\n"
+            "    }\n"
+            "}\n")
+        self.assertEqual(len(no_verify), 1,
+                         "ValidateIssuerSigningKey = false must fire once")
+        self.assertEqual(no_verify[0].line, 10)
+
+        verified = jwt_findings(
+            header +
+            "        var parameters = new TokenValidationParameters\n"
+            "        {\n"
+            "            ValidateIssuerSigningKey = true,\n"
+            "            IssuerSigningKey = new SymmetricSecurityKey(key),\n"
+            "        };\n"
+            "        var principal = new JwtSecurityTokenHandler()"
+            ".ValidateToken(token, parameters, out var validated);\n"
+            "    }\n"
+            "}\n")
+        self.assertEqual(verified, [],
+                         "ValidateToken with verification enabled must "
+                         "stay silent")
+
+        comment_only = jwt_findings(
+            header +
+            "        // var jwt = new JwtSecurityToken(token);\n"
+            "        // handler.ReadJwtToken(token) is dangerous\n"
+            "        var ok = token.Length;\n"
+            "    }\n"
+            "}\n")
+        self.assertEqual(comment_only, [],
+                         "comment-only JWT calls must stay silent")
+
+        string_only = jwt_findings(
+            header +
+            "        var s = \"new JwtSecurityToken(token)\";\n"
+            "        var t = \"handler.ReadJwtToken(token)\";\n"
+            "    }\n"
             "}\n")
         self.assertEqual(string_only, [],
                          "string-only JWT calls must stay silent")
@@ -8465,7 +8563,8 @@ class TestCache(unittest.TestCase):
         imports in PATH003/SQLI002 (issue #524), and to 22 when
         PATH001/PATH002 started checking Flask send_file /
         send_from_directory (issue #487) and REDOS002 was
-        ported to Ruby (issue #294), and to 23 when AUTH001 was
+        ported to Ruby (issue #294) and JWT001 was ported to
+        C# (issue #470), and to 23 when AUTH001 was
         ported to PHP (issue #164); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
