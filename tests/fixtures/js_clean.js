@@ -159,3 +159,17 @@ function logLabel(id) { const sql = "label: " + id; console.log(sql); }
 
 // --- Issue #161: XPath injection safe form (XPATH001-safe) ---
 document.evaluate("//user[username='alice']/email", document, null, XPathResult.ANY_TYPE, null);
+
+// --- Issue #308: GQL001 safe forms (must stay silent) ---
+const { gql } = require('graphql-tag');
+const { graphql } = require('graphql');
+
+const safeQuery = gql`query ($id: ID!) { user(id: $id) { name } }`;
+const litQuery = gql`query { user(id: 1) { name } }`;
+app.get('/gql-safe', (req, res) => {
+  const userId = req.query.id;
+  client.execute(safeQuery, { id: userId }); // GQL001-safe: parameterised
+  client.execute(litQuery); // GQL001-safe: literal document
+  graphql(schema, litQuery); // GQL001-safe: literal query arg
+  graphql({ schema, source: 'query { user(id: 1) { name } }' }); // GQL001-safe: literal source
+});
