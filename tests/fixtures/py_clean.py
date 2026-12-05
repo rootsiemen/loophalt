@@ -117,3 +117,10 @@ def upload():
 
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")  # REDOS001-safe
+
+
+# --- MASS001-safe: explicit fields and validated forms ---
+user = User(name=request.form["name"], email=request.form["email"])
+form = UserForm(request.POST)
+if form.is_valid():
+    form.save()
