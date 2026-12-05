@@ -2,6 +2,17 @@
 
 All notable changes to Loophole are documented here.
 
+## Unreleased
+
+### New rules
+
+- **MASS001** (high) — mass assignment: a Python model built or updated
+  from raw request data (`Model(**request.form.to_dict())`,
+  `Model.objects.create(**request.POST)`, `model.update(request.json)`);
+  explicit-field construction and validated forms stay silent. Python
+  taint sources now also cover Django's `request.GET` / `request.POST` /
+  `request.FILES` / `request.body`.
+
 ## 1.1.0 — 2026-11-16
 
 ### New rules (50 → 61)
