@@ -191,6 +191,10 @@ TAINT_SOURCES = {
     # Python: web frameworks + stdin/argv
     "py": [
         r"request\.(args|form|json|data|values|cookies)\b",
+        # Django: request.GET/POST/FILES/body/COOKIES/META/headers.
+        # The lookbehind keeps myrequest.GET out while still matching
+        # self.request.GET; the trailing \b keeps request.GETTER out.
+        r"(?<![A-Za-z0-9_])request\.(GET|POST|FILES|body|COOKIES|META|headers)\b",
         r"flask\s*\.\s*request\b",
         r"(?<![\w.])input\s*\(",
         r"sys\.argv\b",
@@ -2642,7 +2646,87 @@ def rule_DESER002(ctx):
 
 
 # ---------------------------------------------------------------------------
-# Rule registry — 62 rules
+# MASS — mass assignment (model built from raw request data)
+# ---------------------------------------------------------------------------
+
+# A direct raw-request-data expression: request.<source>, optionally
+# .dict() / .to_dict() (Django QueryDict / Flask ImmutableMultiDict).
+# An optional receiver (self.request.POST, flask.request.form) is allowed;
+# myrequest.POST is not (the receiver must be exactly `request`).
+_MASS_PY_SOURCE = re.compile(
+    r"(?:[A-Za-z_]\w*\.)?request\.(args|form|json|data|values|cookies|"
+    r"GET|POST|FILES|body)\b(?:\.(?:dict|to_dict)\s*\(\s*\))?")
+
+
+def _mass_py_raw(first):
+    """True when a call's first argument is raw request data: a direct
+    request.<source> expression (optionally .dict()/.to_dict()), or a bare
+    variable (taint is checked by the caller via ctx.flow)."""
+    first = first.strip()
+    if first.startswith("**"):
+        first = first[2:].strip()
+    if _MASS_PY_SOURCE.fullmatch(first):
+        return True
+    return bool(re.fullmatch(r"[A-Za-z_]\w*", first))
+
+
+def rule_MASS001(ctx):
+    """Python mass assignment — model built/updated from raw request data.
+
+    Flags Model(**request.<source>), Model.objects.create(**request.<source>)
+    and model.update(request.<source>): every submitted field — including
+    is_staff / is_superuser / role — flows straight into the model.
+    Explicit-field construction (User(name=request.form["name"])) and
+    validated forms (form.save()) stay silent.
+    """
+    if ctx.lang != "py":
+        return []
+    out = []
+    for i, line in enumerate(ctx.lines, 1):
+        cands = []
+        # Model(**request.<source>) — capitalized constructor with ** unpack
+        for m in re.finditer(r"(?<![\w.])([A-Z]\w*)\s*\(\s*\*\*", line):
+            args = call_args(line[m.start():], re.escape(m.group(1)))
+            if args is not None:
+                cands.append((args, m.group(1)))
+        # Model.objects.create(**request.<source>) / model.update(...)
+        for m in re.finditer(r"\.(create|update)\s*\(", line):
+            args = call_args(line[m.start():], r"\." + m.group(1))
+            if args is not None:
+                cands.append((args, m.group(1)))
+        for args, sink in cands:
+            first = _first_arg(args)
+            if not _mass_py_raw(first):
+                continue
+            bare = first.strip()
+            if bare.startswith("**"):
+                bare = bare[2:].strip()
+            if _MASS_PY_SOURCE.fullmatch(bare):
+                # Direct source: use the expression itself, not ctx.flow —
+                # flow would otherwise match a tainted variable whose name
+                # merely appears inside it (e.g. `form` in request.form).
+                taint_var, taint_src = None, bare
+            else:
+                taint_var, taint_src = ctx.flow(first)
+                if not (taint_var or taint_src):
+                    continue
+            out.append(ctx.hit(
+                "MASS001", "high",
+                "Mass assignment from raw request data (Python)", i,
+                "Passing raw request data straight to a model lets an "
+                "attacker set any attribute the model accepts — including "
+                "admin flags — by adding it to the request. Django has no "
+                "Strong Parameters equivalent to catch it.",
+                "Pass only the fields you intend to set, e.g. "
+                "User(name=request.form[\"name\"]), or validate the data "
+                "through a form/serializer first and save that.",
+                taint=_taint_note(taint_var, taint_src, sink)))
+            break  # one finding per line
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Rule registry — 63 rules
 # ---------------------------------------------------------------------------
 
 RULES = [
@@ -2709,6 +2793,7 @@ RULES = [
     ("XXE002", ("js",), rule_XXE002),
     ("XSS005", ("js",), rule_XSS005),
     ("DESER002", ("js", "py"), rule_DESER002),
+    ("MASS001", ("py",), rule_MASS001),
 ]
 
 
