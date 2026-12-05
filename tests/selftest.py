@@ -50,7 +50,7 @@ EXPECTED = {
                    "AUTH001", "DBG001",
                    "DESER001", "NOSQL001", "XXE001", "REDIR001", "ZIP001",
                    "CSRF001", "UPL001", "REDOS001", "JWT002", "TLS002",
-                   "CRY005", "LOG001", "LDAP001", "HDR001"},
+                   "CRY005", "LOG001", "LDAP001", "HDR001", "MASS001"},
     "go_vuln.go": {"SQLI003", "CMD003", "CRY003", "CRY004", "RAND003",
                    "TLS004", "TLS002", "REDOS001", "LOG001"},
     "php_vuln.php": {"SEC001", "SQLI004", "XSS004", "CMD004", "EVAL001",
@@ -137,7 +137,7 @@ class TestFixtures(unittest.TestCase):
             [sys.executable, SCANNER, "scan", "--rules", "."],
             capture_output=True, text=True, cwd=ROOT)
         self.assertEqual(proc.returncode, 0)
-        self.assertIn("62 rules total", proc.stdout)
+        self.assertIn("63 rules total", proc.stdout)
 
     def test_no_rule_crashes(self):
         """Every rule function must run without raising (regression net for
@@ -200,6 +200,39 @@ class TestFixtures(unittest.TestCase):
                     f"loophole:ignore did not silence line {ln}")
             self.assertIn("SEC001", by_line.get(4, set()),
                           "unsuppressed line should still fire")
+        finally:
+            os.unlink(path)
+
+    def test_mass001_python(self):
+        """MASS001 flags raw request data into a model; explicit fields
+        and validated forms stay silent."""
+        sys.path.insert(0, ROOT)
+        import loophole
+        with tempfile.NamedTemporaryFile(
+                suffix=".py", mode="w", delete=False) as tmp:
+            tmp.write("from flask import request\n")
+            tmp.write("user = User(**request.form.to_dict())\n")
+            tmp.write("profile.update(request.json)\n")
+            tmp.write("admin = User.objects.create(**request.POST.dict())\n")
+            tmp.write("data = request.form.to_dict()\n")
+            tmp.write("other = User(**data)\n")
+            tmp.write("safe = User(name=request.form[\"name\"], "
+                      "email=request.form[\"email\"])\n")
+            tmp.write("form = UserForm(request.POST)\n")
+            tmp.write("if form.is_valid():\n")
+            tmp.write("    form.save()\n")
+            path = tmp.name
+        try:
+            findings = loophole.scan_file(path)
+            by_line = {}
+            for f in findings:
+                by_line.setdefault(f.line, set()).add(f.rule_id)
+            for ln in (2, 3, 4, 6):
+                self.assertIn("MASS001", by_line.get(ln, set()),
+                              f"line {ln} should flag MASS001")
+            for ln in (7, 8, 9, 10):
+                self.assertNotIn("MASS001", by_line.get(ln, set()),
+                                 f"line {ln} should stay silent")
         finally:
             os.unlink(path)
 
