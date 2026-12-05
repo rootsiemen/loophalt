@@ -130,3 +130,8 @@ def ldap_lookup(user):
 EMAIL_RE = re.compile(r"(a+)+$")  # REDOS001
 
 doc = xml.dom.minidom.parseString(xml_data)  # XXE001
+
+# --- MASS001: mass assignment from raw request data ---
+user = User(**request.form.to_dict())  # MASS001
+profile.update(request.json)  # MASS001
+admin = User.objects.create(**request.POST.dict())  # MASS001
