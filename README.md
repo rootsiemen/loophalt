@@ -150,7 +150,7 @@ Loophole found 3 issue(s): 1 critical, 2 high, 0 medium
   (no shell). Never concatenate input into a command string.
 ```
 
-## Rules (61)
+## Rules (63)
 
 | ID | Severity | What it catches |
 |----|----------|-----------------|
@@ -216,6 +216,7 @@ Loophole found 3 issue(s): 1 critical, 2 high, 0 medium
 | XXE002 | high | XXE — libxmljs entity expansion enabled (`noent`/`dtdload`) |
 | XSS005 | high | `insertAdjacentHTML`, Vue `v-html`, Angular `bypassSecurityTrust*` |
 | DESER002 | high | `jsonpickle.decode` (Python) / `v8.deserialize` (JS) on dynamic data |
+| MASS001 | high | Mass assignment — model built/updated from raw request data (Python) |
 
 Each finding carries: rule id, severity, `file:line`, code snippet, taint
 path (when tracked), *why it matters*, and a *fix suggestion*.
@@ -225,7 +226,7 @@ path (when tracked), *why it matters*, and a *fix suggestion*.
 Loophole performs lightweight intra-file taint analysis:
 
 1. **Sources** — assignments from `req.query` / `req.body` / `req.params`,
-   `request.args` / `request.form`, `$_GET` / `$_POST` / `$_REQUEST` /
+   `request.args` / `request.form` / `request.POST` / `request.GET`, `$_GET` / `$_POST` / `$_REQUEST` /
    `$_COOKIE`, `r.URL.Query()`, `os.Args`, and friends mark a variable tainted.
 2. **Direct sources** — `query($_GET['id'])` (no intermediate variable) is
    caught too.
