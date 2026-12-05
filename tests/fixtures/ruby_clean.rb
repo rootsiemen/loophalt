@@ -238,3 +238,15 @@ def upload_avatar
   return head :bad_request unless %w[image/jpeg image/png].include?(type)
   File.binwrite("public/uploads/#{SecureRandom.hex}", uploaded.read) # UPL001-safe
 end
+
+# --- Issue #283: explicit origin allowlist with credentials stays clean (CORS002-safe) ---
+# An explicit origin (not a reflected Origin) stays silent.
+headers['Access-Control-Allow-Origin'] = 'https://app.example.com' # CORS002-safe (explicit origin)
+
+# rack-cors with an explicit origin list and credentials stays clean.
+Rails.application.config.middleware.insert_before 0, Rack::Cors do
+  allow do
+    origins 'https://app.example.com', 'https://admin.example.com'
+    resource '*', headers: :any, methods: [:get, :post], credentials: true # CORS002-safe
+  end
+end
