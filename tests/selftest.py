@@ -329,7 +329,7 @@ EXPECTED = {
     "v2_vuln.go": {"SSTI001", "CORS002", "CMP001", "XSS005"},
     "ruby_vuln.rb": {"CMD005", "EVAL004", "SQLI005", "DESER003", "RAND005", "CRY001", "CRY002", "MASS001",
                      "DISP001", "REDIR001", "CLEAR001", "TLS001", "JWT002", "PATH001", "ERR001", "LDAP001", "TLS002", "TLS003", "CRLF001",
-                     "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY006", "REDOS001", "ZIP001", "LOG001", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001"},
+                     "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY006", "REDOS001", "ZIP001", "LOG001", "SSRF001", "XPATH001", "XSS007", "REDOS002", "TIMEOUT001", "UPL001", "CORS002"},
     "ruby_vuln.erb": {"CMD005", "SQLI005", "EVAL004", "DESER003", "RAND005", "XSS007"},
     "cs_vuln.cs": {"CMD006", "SQLI006", "XSS008", "DESER004", "TLS005",
                    "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "CRY001", "CRY002", "CRY003",
@@ -355,7 +355,7 @@ CLEAN = ["js_clean.js", "ts_clean.ts", "ts_clean.mts", "php_clean.phtml", "py_cl
 # are subset assertions: they cannot notice when a rule stops firing for
 # one language. PINNED_MATRIX is the full set of (rule_id, language)
 # pairs that fire on at least one vulnerable fixture, measured
-# 2026-12-04 against current main (289 of 311 supported pairs).
+# 2026-12-04 against current main (290 of 312 supported pairs).
 # EXEMPT_MATRIX lists the 22 supported pairs that never fire on any
 # vulnerable fixture — no fixture exercises them yet. When a contributor
 # adds coverage for an exempt pair, they move it to PINNED_MATRIX in the
@@ -370,6 +370,7 @@ PINNED_MATRIX = {
     ("CMP001", "py"), ("COOKIE001", "js"), ("COOKIE001", "php"), ("COOKIE001", "py"),
     ("CORS001", "go"), ("CORS001", "js"), ("CORS001", "php"), ("CORS001", "py"),
     ("CORS002", "go"), ("CORS002", "js"), ("CORS002", "php"), ("CORS002", "py"),
+    ("CORS002", "rb"),
     ("CRLF001", "js"), ("CRLF001", "php"), ("CRLF001", "py"), ("CRLF001", "rb"),
     ("CRY001", "cs"), ("CRY001", "go"), ("CRY001", "js"), ("CRY001", "php"),
     ("CRY001", "py"), ("CRY001", "rb"), ("CRY001", "rs"), ("CRY002", "cs"),
@@ -2707,6 +2708,64 @@ class TestFixtures(unittest.TestCase):
         )
         self.assertEqual(self._scan_source(erb, ".erb"), [],
                          "XSS007 silent idioms must not fire in .erb")
+
+    def test_ruby_cors002_fixture_lines(self):
+        """Issue #283: every CORS002-marked line in ruby_vuln.rb fires
+        CORS002, and no other line in the fixture does."""
+        _code, findings = scan(os.path.join(FIX, "ruby_vuln.rb"))
+        hit_lines = {f["line"] for f in findings
+                     if f["rule_id"] == "CORS002"}
+        with open(os.path.join(FIX, "ruby_vuln.rb"),
+                  encoding="utf-8") as fh:
+            lines = fh.readlines()
+        expected_lines = {
+            i for i, line in enumerate(lines, 1)
+            if "# CORS002" in line
+        }
+        self.assertEqual(
+            hit_lines, expected_lines,
+            "ruby_vuln.rb: CORS002 fixture lines mismatch: "
+            f"missing {sorted(expected_lines - hit_lines)}, "
+            f"extra {sorted(hit_lines - expected_lines)}")
+        self.assertEqual(
+            {f["severity"] for f in findings
+             if f["rule_id"] == "CORS002"}, {"high"})
+
+    def test_ruby_cors002_silent_idioms(self):
+        """Issue #283: an explicit origin (not a reflected Origin) and
+        a rack-cors block with an explicit origin list plus credentials
+        stay silent, while a reflected Origin and credentials combined
+        with a wildcard origin both fire."""
+        clean = (
+            "headers['Access-Control-Allow-Origin'] = 'https://app.example.com'\n"
+            "Rails.application.config.middleware.insert_before 0, Rack::Cors do\n"
+            "  allow do\n"
+            "    origins 'https://app.example.com', 'https://admin.example.com'\n"
+            "    resource '*', headers: :any, methods: [:get, :post], credentials: true\n"
+            "  end\n"
+            "end\n"
+        )
+        self.assertEqual(self._scan_source(clean, ".rb"), [],
+                         "CORS002 clean idioms must not fire in .rb")
+        vuln = (
+            "headers['Access-Control-Allow-Origin'] = request.headers['Origin']\n"
+            "Rails.application.config.middleware.insert_before 0, Rack::Cors do\n"
+            "  allow do\n"
+            "    origins '*'\n"
+            "    resource '*', headers: :any, methods: [:get, :post], credentials: true\n"
+            "  end\n"
+            "end\n"
+        )
+        findings = self._scan_source(vuln, ".rb")
+        cors = [f for f in findings if f["rule_id"] == "CORS002"]
+        self.assertEqual({f["line"] for f in cors}, {1, 5},
+                         "reflected Origin (line 1) and credentials with "
+                         "wildcard (line 5) must each fire CORS002 once")
+        self.assertEqual(len(cors), 2,
+                         "reflected Origin + credentials/wildcard = 2 findings")
+        # CRLF001 also fires on line 1: a request value written into a
+        # response header is its own (correct) finding, not a CORS002
+        # false positive, so it is allowed here.
 
     def test_dedupe_identical_findings(self):
         """Issue #55: a rule double-emitting the same finding on one
@@ -8541,13 +8600,15 @@ class TestCache(unittest.TestCase):
         send_from_directory (issue #487) and REDOS002 was
         ported to Ruby (issue #294), and to 23 when AUTH001 was
         ported to PHP (issue #164), and to 24 when UPL001 was
-        ported to Ruby (issue #296), and to 25 when EXC001 was
-        ported to Go (issue #361); the version-3
+        ported to Ruby (issue #296), and to 26 when EXC001 was
+        ported to Go (issue #361) and CORS002 was ported to Ruby
+        (issue #283); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 25,
-                         "CACHE_VERSION must be 25 after the EXC001 Go port (issue #361)")
+        self.assertEqual(loophalt.CACHE_VERSION, 26,
+                         "CACHE_VERSION must be 26 after the EXC001 Go port (issue #361) "
+                         "and CORS002 Ruby port (issue #283)")
         # The original guard pinned VERSION to the release current when
         # PR #112 landed; releases since then (1.3.0) legitimately move
         # VERSION, so assert its shape instead of a frozen value.

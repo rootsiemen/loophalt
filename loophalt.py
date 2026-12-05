@@ -100,7 +100,9 @@ VERSION = "1.4.0"
 # (issue #487), so previously silent Flask file-serving sinks are now
 # reported and caches need rescanning.
 # v25: EXC001 now checks Go files, so previous caches need rescanning.
-CACHE_VERSION = 25
+# v25: CORS002 now checks Ruby files, so previous caches need rescanning.
+# v26: EXC001 now checks Go files and CORS002 now checks Ruby files, so previous caches need rescanning.
+CACHE_VERSION = 26
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -10599,6 +10601,9 @@ _CORS_REFLECT = {
           r"\.Header\.Get\(\"Origin\"\)",
     "php": r"Access-Control-Allow-Origin[^;\n]*"
            r"\$_SERVER\[['\"]HTTP_ORIGIN['\"]\]",
+    "rb": r"Access-Control-Allow-Origin['\"]?\s*\]?\s*[,=:]\s*[^;\n]*"
+          r"(request\.headers\[['\"]Origin['\"]\]|"
+          r"(?:request\.)?env\[['\"]HTTP_ORIGIN['\"]\])",
 }
 
 _CORS_CRED = {
@@ -10607,6 +10612,8 @@ _CORS_CRED = {
           r"True|CORS_ALLOW_CREDENTIALS\s*=\s*True)",
     "go": r"AllowCredentials\s*:\s*true",
     "php": r"(?i)Access-Control-Allow-Credentials['\"]?\s*:\s*true",
+    "rb": r"(?i)(Access-Control-Allow-Credentials['\"]?\s*\]?\s*=\s*"
+          r"['\"]true['\"]|credentials\s*:\s*true)",
 }
 
 _CORS_WILD = {
@@ -10617,6 +10624,8 @@ _CORS_WILD = {
     "go": r"(AllowedOrigins\s*:\s*\[\]string\{\s*\"\*\"|"
           r"Access-Control-Allow-Origin[\"']?\s*[:=]\s*[\"']\*)",
     "php": r"Access-Control-Allow-Origin:\s*\*",
+    "rb": r"(Access-Control-Allow-Origin['\"]?\s*\]?\s*[,=:]\s*['\"]\*['\"]|"
+          r"origins\s+['\"]\*['\"])",
 }
 
 _CORS002_WHY = ("Reflecting any Origin — or combining credentials with "
@@ -12602,7 +12611,7 @@ RULES = [
     ("TLS003", ("js", "py", "php", "rb"), rule_TLS003),
     ("TLS004", ("go",), rule_TLS004),
     ("TLS005", ("cs",), rule_TLS005),
-    ("CORS002", ("js", "py", "go", "php"), rule_CORS002),
+    ("CORS002", ("js", "py", "go", "php", "rb"), rule_CORS002),
     ("CRLF001", ("js", "py", "php", "rb"), rule_CRLF001),
     ("CMP001", ("js", "py", "go", "php"), rule_CMP001),
     ("REDIR002", ("js",), rule_REDIR002),
